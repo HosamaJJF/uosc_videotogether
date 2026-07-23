@@ -1,0 +1,9 @@
+/build/
+/dist/
+/release/
+/.cache/
+/scripts/uosc_videotogether/bin/uosc-videotogether-agent-*
+*.log
+uosc_videotogether-*.json
+uosc_videotogether-*.json.fake-state
+.DS_Store
