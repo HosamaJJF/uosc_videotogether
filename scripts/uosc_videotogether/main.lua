@@ -50,6 +50,8 @@ local state = {
 
 local uosc_available = false
 local refresh_uosc_button = function() end
+local room_prompt = nil
+local chat_prompt_query = nil
 
 local function log_debug(text)
     if options.debug then
@@ -531,14 +533,74 @@ local function prompt_room_native(action)
     end, state.room or '')
 end
 
-local function open_uosc_menu(props)
+local function send_uosc_menu(message, props)
     local encoded = utils.format_json(props)
     if not encoded then
         notify('VideoTogether：无法生成 uosc 菜单', 4)
         return false
     end
-    mp.commandv('script-message-to', 'uosc', 'open-menu', encoded)
+    mp.commandv('script-message-to', 'uosc', message, encoded)
     return true
+end
+
+local function open_uosc_menu(props)
+    return send_uosc_menu('open-menu', props)
+end
+
+local function update_uosc_menu(props)
+    return send_uosc_menu('update-menu', props)
+end
+
+local function close_uosc_menu(menu_type)
+    mp.commandv('script-message-to', 'uosc', 'close-menu', menu_type)
+end
+
+local function parse_uosc_event(event_json)
+    local event = utils.parse_json(event_json or '')
+    if type(event) ~= 'table' or type(event.type) ~= 'string' then
+        notify('VideoTogether：收到无效的 uosc 菜单事件', 4)
+        return nil
+    end
+    return event
+end
+
+local function is_submit_event(event)
+    if event.type == 'activate' then
+        return event.value == 'submit'
+    end
+    return event.type == 'key'
+        and (event.key == 'enter' or event.key == 'kp_enter')
+        and not event.alt and not event.ctrl and not event.shift
+end
+
+local function execute_uosc_menu_value(value)
+    if type(value) == 'table' then
+        mp.command_native(value)
+    elseif type(value) == 'string' and value ~= '' then
+        mp.command(value)
+    end
+end
+
+local function handle_uosc_menu_event(menu_type, event_json)
+    local event = parse_uosc_event(event_json)
+    if not event then return end
+
+    local value, keep_open
+    -- uosc currently reports keypad Enter as a key event instead of
+    -- activating the selected item, so mirror its normal Enter behavior.
+    if event.type == 'activate' then
+        value, keep_open = event.value, event.keep_open
+    elseif event.type == 'key'
+        and event.key == 'kp_enter'
+        and not event.alt and not event.ctrl and not event.shift
+        and type(event.selected_item) == 'table' then
+        value = event.selected_item.value
+    end
+
+    if value ~= nil then
+        execute_uosc_menu_value(value)
+        if not keep_open and not event.alt then close_uosc_menu(menu_type) end
+    end
 end
 
 local function finish_room_prompt(action, room, password)
@@ -549,49 +611,153 @@ local function finish_room_prompt(action, room, password)
     end
 end
 
-local function open_uosc_password_prompt(action, room)
-    local verb = action == 'host' and '创建房间' or '加入房间'
-    open_uosc_menu({
-        type = 'videotogether-password',
-        title = verb .. ' · 房间「' .. room .. '」',
+local room_prompt_type = 'videotogether-room-form'
+
+local function room_prompt_menu()
+    if not room_prompt then return nil end
+    local entering_room = room_prompt.step == 'room'
+    local verb = room_prompt.action == 'host' and '创建房间' or '加入房间'
+    return {
+        type = room_prompt_type,
+        title = room_prompt.error or
+            (entering_room and verb .. ' · 输入房间名称' or verb .. ' · 输入房间密码'),
         search_style = 'palette',
-        search_debounce = 'submit',
-        footnote = '输入密码后按 Enter；没有密码则选择下方选项',
+        -- Keep the draft current for keypad Enter, which arrives as a key event.
+        search_debounce = 0,
+        selected_index = 3,
+        keep_open = true,
+        footnote = room_prompt.error or (entering_room
+            and '输入房间名称后按 Enter 继续'
+            or '房间：' .. room_prompt.room .. '；密码留空即不使用密码，按 Enter 确认'),
         items = {
             {
-                title = '不使用密码',
-                hint = '房间：' .. room,
-                icon = 'lock_open',
-                value = {'script-message-to', script_name, 'ui-no-password', action, room},
+                title = '房间名称',
+                hint = entering_room and '正在输入' or room_prompt.room,
+                icon = 'edit',
+                active = entering_room,
+                selectable = false,
+            },
+            {
+                title = '房间密码',
+                hint = entering_room and '下一步填写（可留空）' or '正在输入（可留空）',
+                icon = entering_room and 'lock_open' or 'lock',
+                active = not entering_room,
+                selectable = false,
+            },
+            {
+                title = entering_room and '继续' or verb,
+                hint = entering_room and '下一步：输入房间密码' or '按 Enter 确认',
+                icon = entering_room and 'arrow_forward' or 'check',
+                value = 'submit',
+                keep_open = true,
             },
         },
-        on_search = {'script-message-to', script_name, 'ui-password-submit', action, room},
-    })
+        on_search = 'callback',
+        callback = {
+            script_name, 'ui-room-form-event', room_prompt.action,
+        },
+    }
+end
+
+local function update_uosc_room_prompt(clear_query)
+    local menu = room_prompt_menu()
+    if not menu then return end
+    update_uosc_menu(menu)
+    if clear_query then
+        mp.commandv('script-message-to', 'uosc', 'menu-action', 'search-cancel')
+    end
 end
 
 local function open_uosc_room_prompt(action, error_text)
-    local verb = action == 'host' and '创建并主持房间' or '加入房间'
-    open_uosc_menu({
-        type = 'videotogether-room',
-        title = error_text or verb,
-        search_style = 'palette',
-        search_debounce = 'submit',
-        footnote = '请输入房间名称并按 Enter，下一步将设置密码',
-        items = {},
-        on_search = {'script-message-to', script_name, 'ui-room-submit', action},
-    })
+    room_prompt = {
+        action = action == 'host' and 'host' or 'join',
+        step = 'room',
+        room = '',
+        query = '',
+        error = error_text,
+    }
+    open_uosc_menu(room_prompt_menu())
+end
+
+local function handle_uosc_room_form_event(action, event_json)
+    local event = parse_uosc_event(event_json)
+    if not event or not room_prompt or room_prompt.action ~= action then return end
+
+    if event.type == 'close' then
+        room_prompt = nil
+        return
+    elseif event.type == 'search' then
+        room_prompt.query = tostring(event.query or '')
+        if trim(room_prompt.query) ~= '' then room_prompt.error = nil end
+        return
+    elseif not is_submit_event(event) then
+        return
+    end
+
+    if room_prompt.step == 'room' then
+        local room = trim(room_prompt.query)
+        if room == '' then
+            room_prompt.query = ''
+            room_prompt.error = '房间名不能为空，请重新输入'
+            notify('VideoTogether：房间名不能为空', 4)
+            update_uosc_room_prompt(true)
+            return
+        end
+        room_prompt.room = room
+        room_prompt.query = ''
+        room_prompt.error = nil
+        room_prompt.step = 'password'
+        update_uosc_room_prompt(true)
+        return
+    end
+
+    local prompt = room_prompt
+    room_prompt = nil
+    close_uosc_menu(room_prompt_type)
+    finish_room_prompt(prompt.action, prompt.room, prompt.query or '')
 end
 
 local function open_uosc_chat_prompt()
+    chat_prompt_query = ''
     open_uosc_menu({
         type = 'videotogether-chat',
         title = '发送房间消息',
         search_style = 'palette',
-        search_debounce = 'submit',
+        search_debounce = 0,
+        selected_index = 1,
+        keep_open = true,
         footnote = '输入消息后按 Enter 发送',
-        items = {},
-        on_search = {'script-message-to', script_name, 'ui-chat-submit'},
+        items = {
+            {
+                title = '发送',
+                icon = 'send',
+                value = 'submit',
+                keep_open = true,
+            },
+        },
+        on_search = 'callback',
+        callback = {script_name, 'ui-chat-menu-event'},
     })
+end
+
+local function handle_uosc_chat_menu_event(event_json)
+    local event = parse_uosc_event(event_json)
+    if not event or chat_prompt_query == nil then return end
+
+    if event.type == 'close' then
+        chat_prompt_query = nil
+    elseif event.type == 'search' then
+        chat_prompt_query = tostring(event.query or '')
+    elseif is_submit_event(event) then
+        local text = trim(chat_prompt_query)
+        if text == '' then
+            notify('VideoTogether：消息不能为空', 3)
+            return
+        end
+        chat_prompt_query = nil
+        close_uosc_menu('videotogether-chat')
+        send_chat(text)
+    end
 end
 
 local function open_uosc_main_menu()
@@ -641,6 +807,7 @@ local function open_uosc_main_menu()
         title = 'VideoTogether 一起看',
         search_style = 'disabled',
         items = items,
+        callback = {script_name, 'ui-menu-event', 'videotogether-main'},
     })
 end
 
@@ -729,23 +896,10 @@ mp.register_script_message('chat', send_chat)
 mp.register_script_message('ui-open-room', function(action)
     open_uosc_room_prompt(action == 'host' and 'host' or 'join')
 end)
-mp.register_script_message('ui-room-submit', function(action, room)
-    room = trim(room)
-    if room == '' then
-        notify('VideoTogether：房间名不能为空', 4)
-        open_uosc_room_prompt(action, '房间名不能为空，请重新输入')
-        return
-    end
-    open_uosc_password_prompt(action, room)
-end)
-mp.register_script_message('ui-no-password', function(action, room)
-    finish_room_prompt(action, room, '')
-end)
-mp.register_script_message('ui-password-submit', function(action, room, password)
-    finish_room_prompt(action, room, password or '')
-end)
+mp.register_script_message('ui-menu-event', handle_uosc_menu_event)
+mp.register_script_message('ui-room-form-event', handle_uosc_room_form_event)
 mp.register_script_message('ui-open-chat', open_uosc_chat_prompt)
-mp.register_script_message('ui-chat-submit', function(text) send_chat(text) end)
+mp.register_script_message('ui-chat-menu-event', handle_uosc_chat_menu_event)
 mp.register_script_message('uosc-version', function()
     uosc_available = true
     refresh_uosc_button()

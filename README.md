@@ -91,7 +91,7 @@ mpv-config/
 
 支持 Windows x64。
 
-1. 从 Release 下载 `uosc_videotogether-v1.0.0-windows-x64.zip`；
+1. 从 Release 下载 `uosc_videotogether-v1.0.1-windows-x64.zip`；
 2. 将压缩包直接解压到 `%APPDATA%\mpv`；
 3. 如果使用便携版 mpv，则改为解压到 `mpv.exe` 旁边的 `portable_config`；
 4. 按下文说明把 `button:videotogether` 加入 uosc 控制栏；
@@ -104,14 +104,14 @@ Windows agent 当前未进行代码签名，SmartScreen 可能显示警告。请
 
 根据 Mac 的处理器选择：
 
-- Apple Silicon（M1/M2/M3/M4 等）：`uosc_videotogether-v1.0.0-macos-arm64.zip`
-- Intel Mac：`uosc_videotogether-v1.0.0-macos-x64.zip`
+- Apple Silicon（M1/M2/M3/M4 等）：`uosc_videotogether-v1.0.1-macos-arm64.zip`
+- Intel Mac：`uosc_videotogether-v1.0.1-macos-x64.zip`
 
 下载后执行：
 
 ```sh
 mkdir -p ~/.config/mpv
-unzip uosc_videotogether-v1.0.0-macos-arm64.zip -d ~/.config/mpv
+unzip uosc_videotogether-v1.0.1-macos-arm64.zip -d ~/.config/mpv
 chmod +x ~/.config/mpv/scripts/uosc_videotogether/bin/uosc-videotogether-agent-darwin
 ```
 
@@ -124,11 +124,11 @@ xattr -d com.apple.quarantine ~/.config/mpv/scripts/uosc_videotogether/bin/uosc-
 
 ## Linux 安装
 
-支持 Linux x64。下载 `uosc_videotogether-v1.0.0-linux-x64.tar.gz` 后执行：
+支持 Linux x64。下载 `uosc_videotogether-v1.0.1-linux-x64.tar.gz` 后执行：
 
 ```sh
 mkdir -p ~/.config/mpv
-tar -xzf uosc_videotogether-v1.0.0-linux-x64.tar.gz -C ~/.config/mpv
+tar -xzf uosc_videotogether-v1.0.1-linux-x64.tar.gz -C ~/.config/mpv
 chmod +x ~/.config/mpv/scripts/uosc_videotogether/bin/uosc-videotogether-agent-linux
 ```
 
@@ -156,7 +156,8 @@ controls=menu,button:videotogether,gap,subtitles,audio,space,prev,items,next,ful
 
 1. 所有参与者在各自的 mpv 中加载对应媒体；
 2. 主持人点击 VideoTogether 按钮，选择“创建并主持房间”；
-3. 其他成员选择“加入房间”，输入相同房间名和密码；
+3. 其他成员选择“加入房间”，在同一菜单中依次输入相同房间名和密码；无密码房间在密码
+   输入处留空并直接按 Enter；
 4. HUD 显示“房间创建成功”或“加入房间成功”后开始同步。
 
 本地媒体默认使用 `uosc-videotogether://<媒体标题>` 作为标识。为了避免两端文件名或
@@ -209,7 +210,7 @@ go build ./cmd/uosc-videotogether-agent
 
 ```sh
 ./tools/build-all.sh
-./tools/package-release.sh 1.0.0
+./tools/package-release.sh 1.0.1
 ```
 
 开发安装脚本必须显式指定 mpv 配置目录：

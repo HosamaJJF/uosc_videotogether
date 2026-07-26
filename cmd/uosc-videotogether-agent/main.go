@@ -14,7 +14,7 @@ import (
 	"github.com/HosamaJJF/uosc_videotogether/internal/daemon"
 )
 
-const version = "1.0.0"
+const version = "1.0.1"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {

@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-version=${1:-1.0.0}
+version=${1:-1.0.1}
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 dist_dir="$project_dir/dist"
 release_dir="$project_dir/release"
